@@ -100,9 +100,10 @@ function App() {
             </section>
 
             <Cart
-                cart={cart}
-                updateQuantity={updateQuantity}
-                removeFromCart={removeFromCart}
+              cart={cart}
+              updateQuantity={updateQuantity}
+              removeFromCart={removeFromCart}
+              clearCart={() => setCart([])}
             />
 
         </div>

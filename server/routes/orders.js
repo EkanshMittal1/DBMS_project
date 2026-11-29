@@ -3,10 +3,17 @@ const express = require("express");
 const router = express.Router();
 const db = require("../config/db");
 
+// Checkout API
 router.post("/checkout", async (req, res) => {
     const { customer_id, cart } = req.body;
 
-    if (!customer_id || !Array.isArray(cart) || cart.length === 0) {
+    // Validate request
+    if (
+        !Number.isInteger(Number(customer_id)) ||
+        Number(customer_id) <= 0 ||
+        !Array.isArray(cart) ||
+        cart.length === 0
+    ) {
         return res.status(400).json({
             message: "Invalid checkout request"
         });
@@ -17,54 +24,78 @@ router.post("/checkout", async (req, res) => {
     try {
         await connection.beginTransaction();
 
+        // Verify customer exists
+        const [customers] = await connection.execute(
+            "SELECT customer_id FROM customers WHERE customer_id = ?",
+            [customer_id]
+        );
+
+        if (customers.length === 0) {
+            throw new Error("Customer not found");
+        }
+
         let total = 0;
         const items = [];
 
-        // Lock inventory rows and verify stock
+        // Check and lock inventory
         for (const item of cart) {
-            const [products] = await connection.execute(
-                `SELECT product_id, price, stock_quantity
-                 FROM products
-                 WHERE product_id = ?
+            if (
+                !Number.isInteger(Number(item.product_id)) ||
+                !Number.isInteger(item.quantity) ||
+                item.quantity <= 0
+            ) {
+                throw new Error("Invalid product or quantity");
+            }
+
+            const [rows] = await connection.execute(
+                `SELECT p.product_id, p.price, i.stock_quantity
+                 FROM products p
+                 JOIN inventory i
+                    ON p.product_id = i.product_id
+                 WHERE p.product_id = ?
                  FOR UPDATE`,
                 [item.product_id]
             );
 
-            if (
-                products.length === 0 ||
-                !Number.isInteger(item.quantity) ||
-                item.quantity <= 0 ||
-                products[0].stock_quantity < item.quantity
-            ) {
-                throw new Error("Insufficient stock or invalid product");
+            if (rows.length === 0) {
+                throw new Error("Product not found");
             }
 
-            const price = Number(products[0].price);
+            if (rows[0].stock_quantity < item.quantity) {
+                throw new Error(
+                    `Insufficient stock for product ID ${item.product_id}`
+                );
+            }
+
+            const price = Number(rows[0].price);
 
             total += price * item.quantity;
 
             items.push({
-                product_id: item.product_id,
+                product_id: Number(item.product_id),
                 quantity: item.quantity,
-                price
+                price: price
             });
         }
+
+        total = Number(total.toFixed(2));
 
         // Create order
         const [order] = await connection.execute(
             `INSERT INTO orders
              (customer_id, total_amount, order_status)
-             VALUES (?, ?, 'PENDING')`,
+             VALUES (?, ?, 'CONFIRMED')`,
             [customer_id, total]
         );
 
         const orderId = order.insertId;
 
-        // Insert order items and reduce inventory
+        // Insert order items and update inventory
         for (const item of items) {
+
             await connection.execute(
                 `INSERT INTO order_items
-                 (order_id, product_id, quantity, price)
+                 (order_id, product_id, quantity, price_at_purchase)
                  VALUES (?, ?, ?, ?)`,
                 [
                     orderId,
@@ -75,22 +106,26 @@ router.post("/checkout", async (req, res) => {
             );
 
             await connection.execute(
-                `UPDATE products
-                 SET stock_quantity = stock_quantity - ?
+                `UPDATE inventory
+                 SET stock_quantity = stock_quantity - ?,
+                     version = version + 1
                  WHERE product_id = ?`,
                 [item.quantity, item.product_id]
             );
         }
 
+        // Commit transaction
         await connection.commit();
 
         res.status(201).json({
             message: "Order placed successfully",
             order_id: orderId,
+            customer_id: Number(customer_id),
             total_amount: total
         });
 
     } catch (error) {
+
         await connection.rollback();
 
         res.status(400).json({
@@ -103,4 +138,3 @@ router.post("/checkout", async (req, res) => {
 });
 
 module.exports = router;
-

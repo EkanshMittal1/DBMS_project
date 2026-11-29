@@ -192,3 +192,36 @@ body {
     background: #191b4b;
     color: white;
 }
+
+.checkout-box {
+    margin-top: 25px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-width: 350px;
+}
+
+.checkout-box select {
+    padding: 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+}
+
+.checkout-box button {
+    padding: 13px;
+    background: #102344;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.checkout-box button:disabled {
+    background: #94a3b8;
+    cursor: not-allowed;
+}
+
+.checkout-message {
+    margin-top: 20px;
+    font-weight: bold;
+}
